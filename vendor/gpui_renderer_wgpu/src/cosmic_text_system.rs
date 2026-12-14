@@ -382,7 +382,21 @@ impl CosmicTextSystemState {
             _ => Arc::from(Vec::new()),
         };
 
-        let name = gpui::font_name_with_fallbacks(name, &self.system_font_fallback);
+        let requested = name;
+        let mut name = gpui::font_name_with_fallbacks(name, &self.system_font_fallback);
+        // GPUI panics on a missing family when nothing in its fallback stack is
+        // installed, which is every Android phone: the stack names desktop fonts
+        // and Android has Roboto. `.ZedSans` is in the stack, so it stands for the
+        // system font when the app doesn't bundle its own.
+        if requested == ".ZedSans"
+            && !self
+                .font_system
+                .db()
+                .faces()
+                .any(|face| face.families.iter().any(|family| *name == family.0))
+        {
+            name = &self.system_font_fallback;
+        }
 
         let families = self
             .font_system
