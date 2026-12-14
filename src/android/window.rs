@@ -2118,6 +2118,7 @@ struct FallbackAtlas {
 struct FallbackAtlasState {
     next_id: u32,
     tiles: HashMap<AtlasKey, AtlasTile>,
+    glyphs_invalidated: bool,
 }
 
 impl FallbackAtlas {
@@ -2126,6 +2127,7 @@ impl FallbackAtlas {
             state: Mutex::new(FallbackAtlasState {
                 next_id: 1,
                 tiles: HashMap::new(),
+                glyphs_invalidated: false,
             }),
         }
     }
@@ -2171,7 +2173,29 @@ impl PlatformAtlas for FallbackAtlas {
     }
 
     fn remove(&self, key: &AtlasKey) {
-        self.state.lock().tiles.remove(key);
+        self.remove_where(&mut |candidate| candidate == key);
+    }
+
+    fn remove_where(&self, predicate: &mut dyn FnMut(&AtlasKey) -> bool) {
+        let FallbackAtlasState {
+            tiles,
+            glyphs_invalidated,
+            ..
+        } = &mut *self.state.lock();
+        tiles.retain(|key, _| {
+            let remove = predicate(key);
+            *glyphs_invalidated |= remove && matches!(key, AtlasKey::Glyph(_));
+            !remove
+        });
+    }
+
+    fn texture_bytes(&self, _: gpui::AtlasTextureId) -> usize {
+        // No texture is behind a tile here; GPUI counts the tiles' own sizes.
+        0
+    }
+
+    fn take_glyphs_invalidated(&self) -> bool {
+        std::mem::take(&mut self.state.lock().glyphs_invalidated)
     }
 }
 

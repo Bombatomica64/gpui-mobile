@@ -720,6 +720,9 @@ fn on_surface_created(
         }
         _ => log::warn!("gpui-main: no on_open_window callback; host {host} stays blank"),
     }
+    // `cx.open_window` only queues the window (it returns a `Task`): let it open now,
+    // while `win` is still the pending one.
+    platform.flush_main_thread_tasks();
     // Not consumed (no callback, or it opened nothing) — do not leave it for the next
     // `cx.open_window`, whoever that turns out to be.
     platform.take_pending_window();
@@ -789,7 +792,8 @@ pub(super) fn with_activity<T>(
 
 /// Build the UI for a host window. Called once per [`HostId`] on the render thread,
 /// with the platform primed so the `cx.open_window` inside lands on that host's
-/// surface — see [`AndroidPlatform::set_pending_window`].
+/// surface — see [`AndroidPlatform::set_pending_window`]. `open_window` returns a task
+/// that cancels the window when dropped, so detach it.
 ///
 /// Register before the first [`surface_created`]; without it a host's surface opens a
 /// native window but GPUI never draws into it.

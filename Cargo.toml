@@ -49,7 +49,7 @@ deeplink = []
 microphone = []
 media_session = []
 # Render GPUI windows into images (`gpui_mobile::offscreen`). Needs the vendored
-# `gpui-pre-wgpu` (see `[patch.crates-io]`), which exposes its headless renderer.
+# `gpui_renderer_wgpu` (see `[patch.crates-io]`), which exposes its headless renderer.
 offscreen = ["gpui_wgpu/offscreen", "dep:image"]
 
 [lib]
@@ -64,11 +64,11 @@ log          = { version = "0.4", features = ["kv_unstable_serde", "serde"] }
 parking_lot  = "0.12"
 futures      = "0.3"
 raw-window-handle = "0.6"
-# Same major version as `gpui-pre-wgpu`, whose `RgbaImage` `offscreen` returns.
+# Same major version as `gpui_renderer_wgpu`, whose `RgbaImage` `offscreen` returns.
 image        = { version = "0.25", default-features = false, optional = true }
 
 # ── GPUI core crate (provides Platform trait, event types, geometry, etc.) ───
-gpui = { package = "gpui-pre", version = "=0.3.15", default-features = false }
+gpui = { version = "=0.3.0", default-features = false }
 
 # ── iOS ──────────────────────────────────────────────────────────────────────
 
@@ -91,15 +91,15 @@ block2              = "0.6"
 libc = "=0.2.189"
 
 # wgpu renderer (Metal backend on iOS/Android)
-gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.15", features = ["font-kit"] }
-wgpu = "30.0.1"
+gpui_wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", features = ["font-kit"] }
+wgpu = "31.0.1"
 
 # Text / font stack
 pathfinder_geometry = "0.5"
 smallvec            = { version = "1.6", features = ["union", "const_new"] }
 
-# font-kit (same registry package as gpui-pre-wgpu)
-font-kit = { package = "zed-font-kit", version = "0.14.1-zed" }
+# font-kit (same registry package as gpui_renderer_wgpu)
+font-kit = { package = "zed-font-kit", version = "=0.3.0" }
 
 # ── Android ──────────────────────────────────────────────────────────────────
 
@@ -122,10 +122,10 @@ android_logger = "0.15"
 
 # wgpu renderer (Vulkan backend on Android)
 # Android uses Cosmic Text and system fonts; font-kit pulls in desktop Fontconfig.
-gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.15" }
+gpui_wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0" }
 
-# TalkBack: exposes GPUI's AccessKit tree (accesskit 0.25, as gpui-pre).
-accesskit_android = "0.8.0"
+# TalkBack: exposes GPUI's AccessKit tree (accesskit 0.24, as gpui 0.3.0).
+accesskit_android = "0.7.5"
 
 # rustc-hash is required by the PlatformKeyboardMapper trait signature
 rustc-hash = "2"
@@ -134,7 +134,7 @@ uuid       = { version = "1", features = ["v5"] }
 # ── dev ──────────────────────────────────────────────────────────────────────
 
 [dev-dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.15", default-features = false, features = ["test-support"] }
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 
 # ── profiles ─────────────────────────────────────────────────────────────────
 
@@ -148,15 +148,16 @@ strip         = true
 opt-level = 0
 debug     = true
 
-# `gpui-pre-wgpu` 0.3.15 with its headless renderer behind an `offscreen` feature
+# `gpui_renderer_wgpu` 0.3.0 with its headless renderer behind an `offscreen` feature
 # instead of `test-support` / `bench-support`, a constructor that takes the wgpu
 # instance (iOS needs Metal), and methods that release its render target and
 # clear its sprite atlas between captures. Applications that enable `offscreen`
 # must patch it the same way.
 [patch.crates-io]
-gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 # Fork only: `android-text-input-purpose` reads `TextInputConfiguration::purpose`,
-# which only Bombatomica64/gpui-pre has (branch `mobile-lab-0.3.15`, the patches on 0.3.15).
+# which only Bombatomica64/gpui-pre has (branch `mobile-lab-official-0.3.0`: official
+# gpui 0.3.0 with the patches, despite the repository name).
 # A dependent crate's patches do not apply to the application, so apps that use
-# this fork must patch `gpui-pre` the same way.
-gpui-pre = { git = "https://github.com/Bombatomica64/gpui-pre", branch = "mobile-lab-0.3.15" }
+# this fork must patch `gpui` the same way.
+gpui = { git = "https://github.com/Bombatomica64/gpui-pre", branch = "mobile-lab-official-0.3.0" }

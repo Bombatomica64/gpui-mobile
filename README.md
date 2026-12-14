@@ -15,24 +15,35 @@ Implements the `gpui::Platform` trait for mobile targets, following the same arc
 
 **Highlights:** GPU-accelerated rendering, touch input with momentum scrolling, keyboard support, safe area insets, dark mode, and emoji rendering.
 
-## GPUI pre-release dependencies
+## GPUI dependencies
 
-This fork publishes as `gpui-pre-mobile` and uses the crates.io GPUI snapshots
-from GPUI Kit. Version `0.1.0` targets `gpui-pre` and `gpui-pre-wgpu` **0.3.15**.
+This branch keeps the package name `gpui-pre-mobile` but uses the official GPUI
+crates, as GPUI Kit 1.0 does: `gpui` and `gpui_renderer_wgpu` **0.3.0**.
 Both are pinned together so the platform, renderer, and application share the
-same GPUI types. No Zed Git checkout or consumer Cargo patches are needed.
+same GPUI types. The application must patch `gpui` too: the keyboard purpose and
+touch fixes are not in the release.
 
 ```toml
 [dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.15", default-features = false }
-gpui-mobile = { package = "gpui-pre-mobile", version = "0.1.0" }
+gpui = { version = "=0.3.0", default-features = false }
+gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/Bombatomica64/gpui-mobile", branch = "official-gpui-0.3.0" }
+
+[patch.crates-io]
+gpui = { git = "https://github.com/Bombatomica64/gpui-pre", branch = "mobile-lab-official-0.3.0" }
 ```
+
+`App::open_window` is asynchronous in GPUI 0.3: it returns a task that opens the
+window on a later turn of the main thread and cancels it when dropped, so call
+`.detach_and_log_err(cx)` on it. Android hosts need no change. iOS hosts that call
+`gpui_ios_get_window()` right after `gpui_ios_run_demo()` get null; look the window
+up in a block dispatched to the main queue instead. The iOS hosts in `example/`
+still look it up at once and are untested on this branch.
 
 The Rust library name remains `gpui_mobile`, including its native library
 filenames. Existing `use gpui_mobile::...` imports continue to work. Native app
 entry points and build steps are demonstrated in `example/`.
 
-This is an experimental platform release. Switching to `gpui-pre` does not
+This is an experimental platform release. It does not
 complete mobile IME composition, accessibility, or the mobile lifecycle hooks.
 
 Custom Android hosts should extend `dev.gpui.mobile.GpuiInputActivity` instead of
@@ -96,11 +107,11 @@ window drawn into a texture instead of onto the screen, for turning a view into
 an image (a share card, a long screenshot):
 
 ```rust
-// Open with the view to capture, then render from an async task
+// Open with the view to capture, then render from the same async task
 // (`render` drives the window's own frame callbacks, which borrow the `App`).
 let window = OffscreenWindow::open(size(px(390.), px(844.)), 3.0, WindowAppearance::Light, cx, |window, cx| {
     cx.new(|cx| MyView::new(window, cx))
-})?;
+}).await?;
 window.layout(size(px(390.), px(844.)))?; // lay out without reading pixels back, e.g. to measure content
 let image = window.render(size(px(390.), content_height))?; // image::RgbaImage
 window.close(cx);
@@ -112,17 +123,17 @@ thread's executor. The GPU device and pipelines are kept for later captures;
 once the last offscreen window closes, the render target sized to the last
 frame and the glyph and image tiles the offscreen windows uploaded are released.
 
-It needs `gpui-pre-wgpu`'s headless renderer, which upstream only builds for
+It needs `gpui_renderer_wgpu`'s headless renderer, which upstream only builds for
 tests and benchmarks and which picks a Vulkan/GL device that iOS lacks. This
-repository vendors `gpui-pre-wgpu` 0.3.15 with that renderer behind an
+repository vendors `gpui_renderer_wgpu` 0.3.0 with that renderer behind an
 `offscreen` feature, a constructor that takes the wgpu instance, and methods
 that release its render target and clear its sprite atlas
-(`vendor/gpui-pre-wgpu`). An application enabling `offscreen` must patch it the
+(`vendor/gpui_renderer_wgpu`). An application enabling `offscreen` must patch it the
 same way:
 
 ```toml
 [patch.crates-io]
-gpui-pre-wgpu = { git = "https://github.com/longbridge/gpui-mobile" }
+gpui_renderer_wgpu = { git = "https://github.com/Bombatomica64/gpui-mobile", branch = "official-gpui-0.3.0" }
 ```
 
 ## Screenshots

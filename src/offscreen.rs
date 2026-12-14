@@ -16,7 +16,8 @@
 
 use std::{
     cell::{Cell, RefCell},
-    rc::Rc,
+    collections::VecDeque,
+    rc::{Rc, Weak},
     sync::Arc,
 };
 
@@ -25,7 +26,7 @@ use gpui::{
     point, px, AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Capslock, DevicePixels,
     DispatchEventResult, Entity, GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel, Render,
-    RequestFrameOptions, Scene, Size, Window, WindowAppearance, WindowBackgroundAppearance,
+    RequestFrameOptions, Scene, Size, Task, Window, WindowAppearance, WindowBackgroundAppearance,
     WindowBounds, WindowControlArea, WindowHandle, WindowOptions, WindowParams, WindowVisibility,
 };
 use gpui_wgpu::WgpuHeadlessRenderer;
@@ -33,9 +34,11 @@ pub use image::RgbaImage;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 thread_local! {
-    /// Set by [`OffscreenWindow::open`] for the platform's `open_window` call it
-    /// makes, which then answers with an [`OffscreenPlatformWindow`].
-    static PENDING: RefCell<Option<Rc<RefCell<State>>>> = const { RefCell::new(None) };
+    /// Queued by [`OffscreenWindow::open`] for the platform's `open_window` call GPUI
+    /// makes later, which then answers with an [`OffscreenPlatformWindow`]. The task
+    /// opening the window owns the state, so a cancelled one leaves a dead entry.
+    static PENDING: RefCell<VecDeque<Weak<RefCell<State>>>> =
+        const { RefCell::new(VecDeque::new()) };
     static RENDERER: RefCell<Option<Rc<RefCell<WgpuHeadlessRenderer>>>> =
         const { RefCell::new(None) };
     /// Offscreen platform windows GPUI has not dropped yet.
@@ -58,14 +61,21 @@ pub struct OffscreenWindow<V> {
 impl<V: Render + 'static> OffscreenWindow<V> {
     /// Opens a window of `size` logical pixels drawn at `scale_factor` device
     /// pixels per logical pixel, with `build` creating its root view.
+    ///
+    /// Like `App::open_window`, the window opens on a later turn of the main thread:
+    /// the task resolves once it is open, and dropping it cancels the request or
+    /// closes the window.
     pub fn open(
         size: Size<Pixels>,
         scale_factor: f32,
         appearance: WindowAppearance,
         cx: &mut App,
-        build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-    ) -> Result<Self> {
-        let renderer = renderer()?;
+        build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> Task<Result<Self>> {
+        let renderer = match renderer() {
+            Ok(renderer) => renderer,
+            Err(err) => return Task::ready(Err(err)),
+        };
         let sprite_atlas = renderer.borrow().sprite_atlas();
         let state = Rc::new(RefCell::new(State {
             bounds: Bounds::new(Point::default(), size),
@@ -79,7 +89,7 @@ impl<V: Render + 'static> OffscreenWindow<V> {
             read_back: false,
             image: None,
         }));
-        PENDING.with(|pending| *pending.borrow_mut() = Some(state.clone()));
+        PENDING.with(|pending| pending.borrow_mut().push_back(Rc::downgrade(&state)));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)),
@@ -89,13 +99,25 @@ impl<V: Render + 'static> OffscreenWindow<V> {
             show: false,
             ..Default::default()
         };
-        let handle = cx.open_window(options, build);
-        // `open_window` takes it on success; clear it if the platform never got that far.
-        PENDING.with(|pending| pending.borrow_mut().take());
-        Ok(Self {
-            handle: handle?,
-            state,
-            close_on_drop: Some(cx.to_async()),
+        // Built with the window, so that dropping the task between the window opening
+        // and the task resolving closes it too.
+        let opened = Rc::new(RefCell::new(None));
+        let opening = cx.open_window(options, {
+            let opened = opened.clone();
+            move |window, cx| {
+                let view = build(window, cx);
+                *opened.borrow_mut() = Window::window_handle(window).downcast().map(|handle| Self {
+                    handle,
+                    state,
+                    close_on_drop: Some(cx.to_async()),
+                });
+                view
+            }
+        });
+        cx.spawn(async move |_| {
+            opening.await?;
+            let window = opened.borrow_mut().take();
+            window.context("GPUI opened the offscreen window with another root view")
         })
     }
 
@@ -195,8 +217,16 @@ impl<V> Drop for OffscreenWindow<V> {
 
 /// Answers the platform's `open_window` with an offscreen window when
 /// [`OffscreenWindow::open`] asked for one.
-pub(crate) fn take_pending(_params: &WindowParams) -> Option<Box<dyn PlatformWindow>> {
-    let state = PENDING.with(|pending| pending.borrow_mut().take())?;
+pub(crate) fn take_pending(params: &WindowParams) -> Option<Box<dyn PlatformWindow>> {
+    // The app's own windows can open while an offscreen one is queued; only offscreen
+    // windows are hidden and unfocused. Windows open in the order they were queued.
+    if params.show || params.focus {
+        return None;
+    }
+    let state = PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        std::iter::from_fn(|| pending.pop_front()).find_map(|state| state.upgrade())
+    })?;
     OPEN_WINDOWS.with(|open| open.set(open.get() + 1));
     Some(Box::new(OffscreenPlatformWindow(state)))
 }
