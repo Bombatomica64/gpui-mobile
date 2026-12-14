@@ -42,6 +42,8 @@ use gpui::{
     WindowAppearance, WindowParams,
 };
 use gpui_wgpu::CosmicTextSystem;
+
+use crate::font_fallback::SystemFontFallback;
 use parking_lot::Mutex;
 use std::{
     cell::RefCell,
@@ -1139,7 +1141,7 @@ impl Platform for AndroidPlatform {
     }
 
     fn text_system(&self) -> Arc<dyn PlatformTextSystem> {
-        self.state.lock().text_system.clone()
+        Arc::new(SystemFontFallback(self.state.lock().text_system.clone()))
     }
 
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
