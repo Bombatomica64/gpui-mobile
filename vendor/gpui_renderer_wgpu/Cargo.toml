@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "gpui_renderer_wgpu"
-version = "0.3.0"
+version = "0.3.0+mobile.2"
 build = false
 publish = true
 autolib = false
